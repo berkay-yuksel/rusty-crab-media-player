@@ -1,4 +1,10 @@
-# Rusty Crab Media Player — Changelog
+# Rusty Crab Media Player
+
+## Download
+
+**Windows 10/11 (64-bit):** download `RustyCrab-<version>-Windows-x64-Setup.exe` from the
+[latest release](https://github.com/berkay-yuksel/rusty-crab-media-player/releases/latest)
+and run it.
 
 ## [1.0.0] — 2026-12-18
 
@@ -54,3 +60,35 @@ in Rust and powered by mpv.
 - [ ] Theme support
 - [ ] macOS support
 - [ ] Linux support
+
+---
+
+## Building from source
+
+Requirements:
+- Windows 10/11 (64-bit)
+- [Rust](https://rustup.rs) (stable, MSVC toolchain)
+- [Inno Setup](https://jrsoftware.org/isdl.php) 6 or newer (only for building the installer)
+
+libmpv is included in the `libs` folder; `libmpv-2.zip` is extracted automatically on the first build.
+
+Build the app:
+
+```
+cargo build --release
+```
+
+The app is created at `target\release\RustyCrab.exe`.
+
+Build the installer:
+
+```
+build-installer.bat
+```
+
+This builds the app and creates `installer\RustyCrab-<version>-Windows-x64-Setup.exe`.
+The version is taken from `Cargo.toml`.
+
+---
+
+Made by [Berkay Yüksel](https://github.com/berkay-yuksel)
