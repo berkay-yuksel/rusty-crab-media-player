@@ -6,7 +6,7 @@
 [latest release](https://github.com/berkay-yuksel/rusty-crab-media-player/releases/latest)
 and run it.
 
-## [1.0.0] — 2026-12-18
+## [1.0.1] — 2026-12-18
 
 First release. A lightweight video and music player for Windows, written
 in Rust and powered by mpv.

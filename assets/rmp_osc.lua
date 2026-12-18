@@ -76,6 +76,7 @@ local st = {
   compact = false,
   pinned = false,
   pre_scale = nil,             -- compact moda girmeden onceki window-scale (cikista geri yuklenir)
+  pre_geometry = nil,          -- compact moda girmeden onceki geometry (cikista geri yuklenir)
   ctx_menu = false,            -- sag tik menusu acik mi
   ctx_x = 0, ctx_y = 0,        -- sag tik menusunun acildigi nokta
 
@@ -204,6 +205,7 @@ end
 enter_compact = function()
   if st.compact then return end
   st.pre_scale = mp.get_property_number("window-scale") or 1
+  st.pre_geometry = mp.get_property("geometry") or ""
   local dw, dh = video_wh()
   local tw = COMPACT_DEFAULT_W
   local th = math.max(90, math.floor(tw * dh / dw))
@@ -220,12 +222,20 @@ enter_compact = function()
   poke()
 end
 
-exit_compact = function()
-  if not st.compact then return end
+-- Pencere ayarlarını compact öncesine döndürür. geometry de geri alınmalı:
+-- mpv çekirdeği video kapatılınca da açık kaldığı için compact'ın
+-- "sağ alt köşe, küçük boyut" geometry'si yoksa bir sonraki videoya da uygulanır.
+local function restore_window_after_compact()
+  mp.set_property("geometry", st.pre_geometry or "")
   mp.set_property_bool("window-dragging", true)
   mp.set_property_bool("border", true)
   mp.set_property_bool("ontop", false)
   mp.set_property_number("window-scale", st.pre_scale or 1)
+end
+
+exit_compact = function()
+  if not st.compact then return end
+  restore_window_after_compact()
   st.compact = false
   st.pinned = false
   st.ctx_menu = false
@@ -1357,6 +1367,17 @@ mp.observe_property("track-list", "native", function(_, list)
     end
   end
   st.sub_count = n
+end)
+
+-- Video compact moddayken kapatılırsa (pencere kapanır, mpv çekirdeği açık
+-- kalır) bir sonraki video compact olarak açılmasın: sessizce normale dön.
+mp.observe_property("idle-active", "bool", function(_, idle)
+  if idle and st.compact then
+    restore_window_after_compact()
+    st.compact = false
+    st.pinned = false
+    st.ctx_menu = false
+  end
 end)
 
 mp.observe_property("osd-width", "number", function() render() end)
