@@ -488,7 +488,7 @@ fn register_open_with() {
     for ext in MEDIA_EXTENSIONS {
         let prog_id = format!("RustyCrab.{ext}");
         if let Ok((pk, _)) = classes.create_subkey(&prog_id) {
-            changed |= reg_set_if_changed(&pk, "", &format!("{} dosyası", ext.to_uppercase()));
+            changed |= reg_set_if_changed(&pk, "", &txtf!("{} dosyası", "{} file", ext.to_uppercase()));
             if let Some(icon) = &icon_path {
                 if let Ok((ik, _)) = pk.create_subkey("DefaultIcon") {
                     changed |= reg_set_if_changed(&ik, "", &format!("\"{icon}\",0"));
@@ -532,6 +532,58 @@ fn register_open_with() {
             );
         }
     }
+}
+
+/// Kaldırıcının çağırdığı temizlik (`RustyCrab.exe --unregister`):
+/// register_open_with'in HKCU'ya yazdığı her şeyi geri alır.
+fn unregister_open_with() {
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_ALL_ACCESS};
+    use winreg::RegKey;
+
+    let exe_name = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+        .unwrap_or_else(|| "RustyCrab.exe".to_string());
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let Ok(classes) = hkcu.open_subkey_with_flags("Software\\Classes", KEY_ALL_ACCESS) else {
+        return;
+    };
+    let _ = classes.delete_subkey_all(format!("Applications\\{exe_name}"));
+    for ext in MEDIA_EXTENSIONS {
+        let prog_id = format!("RustyCrab.{ext}");
+        let _ = classes.delete_subkey_all(&prog_id);
+        if let Ok(ow) =
+            classes.open_subkey_with_flags(format!(".{ext}\\OpenWithProgids"), KEY_ALL_ACCESS)
+        {
+            let _ = ow.delete_value(&prog_id);
+        }
+        let _ = classes.delete_subkey_all(format!(".{ext}\\OpenWithList\\{exe_name}"));
+    }
+    let _ = fs::remove_file(data_dir().join("file_icon.ico"));
+    unsafe {
+        windows::Win32::UI::Shell::SHChangeNotify(
+            windows::Win32::UI::Shell::SHCNE_ASSOCCHANGED,
+            windows::Win32::UI::Shell::SHCNF_IDLIST,
+            None,
+            None,
+        );
+    }
+}
+
+/// Kurulumda seçilen dil: kurulum programı "install_lang.txt" bırakır
+/// ("tr" / "en"). Bir kez okunup ayarlara yazılır ve dosya silinir.
+fn take_installer_language() {
+    let path = data_dir().join("install_lang.txt");
+    let Ok(raw) = fs::read_to_string(&path) else {
+        return;
+    };
+    let code = raw.trim().trim_start_matches('\u{feff}').to_lowercase();
+    if code == "tr" || code == "en" {
+        let mut settings = Settings::load();
+        settings.language = code;
+        settings.save();
+    }
+    let _ = fs::remove_file(&path);
 }
 
 fn data_dir() -> PathBuf {
@@ -3327,6 +3379,14 @@ impl eframe::App for AppShell {
 }
 
 fn main() -> eframe::Result<()> {
+    // Kaldırıcı: dosya ilişkilerini temizle ve çık
+    if std::env::args().nth(1).as_deref() == Some("--unregister") {
+        unregister_open_with();
+        return Ok(());
+    }
+    take_installer_language();
+    LANG_EN.store(Settings::load().language == "en", AtomicOrdering::Relaxed);
+
     let args: Vec<PathBuf> = std::env::args()
         .skip(1)
         .map(|a| absolutize(PathBuf::from(a)))
