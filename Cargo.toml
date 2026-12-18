@@ -1,0 +1,40 @@
+[package]
+name = "rusty-crab-media-player"
+version = "1.0.0"
+edition = "2021"
+
+[dependencies]
+eframe = "0.29"
+libmpv2 = "6"
+rfd = "0.15"
+lofty = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "5"
+# Cevrimici altyazi aramasi (OpenSubtitles REST API) icin HTTP istemcisi
+ureq = { version = "2.12", features = ["json"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+# Sistem tepsisi (bildirim alani) simgesi ve pencereyi oraya gizleme icin
+tray-icon = "0.24"
+raw-window-handle = "0.6"
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Shell"] }
+
+# "Birlikte ac" menusune kaydolmak icin (HKCU kayit defteri, yonetici gerekmez)
+winreg = "0.56"
+
+# Çıkan exe'nin adı: RustyCrab.exe
+[[bin]]
+name = "RustyCrab"
+path = "src/main.rs"
+
+[build-dependencies]
+# Exe'ye simge + açıklama gömmek için. (winres Rust 1.61+ ile simgeyi
+# sessizce düşürüyordu; winresource onun bakımı süren devamı.)
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 16
+strip = true
