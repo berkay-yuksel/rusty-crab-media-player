@@ -506,6 +506,27 @@ fn register_open_with() {
         let _ = classes.create_subkey(format!(".{ext}\\OpenWithList\\{exe_name}"));
     }
 
+    // Ayarlar → Varsayılan uygulamalar listesinde görünmek için uygulama
+    // yetenekleri (Capabilities) ve RegisteredApplications kaydı. Kurulumdaki
+    // "Varsayılan oynatıcı yap" kutusu Windows'un bu uygulamaya ait sayfasını açar.
+    if let Ok((caps, _)) = hkcu.create_subkey(APP_CAPS_KEY) {
+        changed |= reg_set_if_changed(&caps, "ApplicationName", APP_REG_NAME);
+        changed |= reg_set_if_changed(
+            &caps,
+            "ApplicationDescription",
+            txt("Video ve müzik oynatıcı", "Video and music player"),
+        );
+        changed |= reg_set_if_changed(&caps, "ApplicationIcon", &format!("\"{exe_path_str}\",0"));
+        if let Ok((fa, _)) = caps.create_subkey("FileAssociations") {
+            for ext in MEDIA_EXTENSIONS {
+                changed |= reg_set_if_changed(&fa, &format!(".{ext}"), &format!("RustyCrab.{ext}"));
+            }
+        }
+    }
+    if let Ok((ra, _)) = hkcu.create_subkey("Software\\RegisteredApplications") {
+        changed |= reg_set_if_changed(&ra, APP_REG_NAME, APP_CAPS_KEY);
+    }
+
     // Exe'nin eski adı (rust-mpv-player.exe) "Birlikte aç"ta ikinci bir
     // girdi olarak kalmasın
     const OLD_EXE: &str = "rust-mpv-player.exe";
@@ -534,6 +555,13 @@ fn register_open_with() {
     }
 }
 
+/// Ayarlar → Hakkında sekmesindeki proje bağlantısı
+const ABOUT_REPO_URL: &str = "https://github.com/berkay-yuksel/rusty-crab-media-player";
+
+/// Varsayılan uygulamalar listesindeki adı ve yetenek kaydının yeri (HKCU altında)
+const APP_REG_NAME: &str = "Rusty Crab Media Player";
+const APP_CAPS_KEY: &str = "Software\\RustyCrab\\Capabilities";
+
 /// Kaldırıcının çağırdığı temizlik (`RustyCrab.exe --unregister`):
 /// register_open_with'in HKCU'ya yazdığı her şeyi geri alır.
 fn unregister_open_with() {
@@ -558,6 +586,10 @@ fn unregister_open_with() {
             let _ = ow.delete_value(&prog_id);
         }
         let _ = classes.delete_subkey_all(format!(".{ext}\\OpenWithList\\{exe_name}"));
+    }
+    let _ = hkcu.delete_subkey_all("Software\\RustyCrab");
+    if let Ok(ra) = hkcu.open_subkey_with_flags("Software\\RegisteredApplications", KEY_ALL_ACCESS) {
+        let _ = ra.delete_value(APP_REG_NAME);
     }
     let _ = fs::remove_file(data_dir().join("file_icon.ico"));
     unsafe {
@@ -1597,6 +1629,7 @@ enum DialogTab {
     SubStyle,
     SubSearch,
     Keys,
+    About,
 }
 
 struct DialogState {
@@ -1657,6 +1690,8 @@ struct PlayerApp {
     title_is_dialog: bool,
     /// Pencere başlığı en son hangi dilde yazıldı (dil değişince yenilenir)
     title_is_en: bool,
+    /// "Hakkında" sekmesindeki yengeç simgesi (ilk açılışta yüklenir)
+    about_icon: Option<egui::TextureHandle>,
 
     status: String,
 }
@@ -1715,6 +1750,7 @@ impl PlayerApp {
             dialog: None,
             title_is_dialog: false,
             title_is_en: false,
+            about_icon: None,
             status,
         };
 
@@ -2114,6 +2150,7 @@ impl PlayerApp {
                 ui.selectable_value(&mut new_tab, DialogTab::SubStyle, txt("Altyazı", "Subtitles"));
                 ui.selectable_value(&mut new_tab, DialogTab::SubSearch, txt("Altyazı bul", "Find subtitles"));
                 ui.selectable_value(&mut new_tab, DialogTab::Keys, txt("Kısayollar", "Shortcuts"));
+                ui.selectable_value(&mut new_tab, DialogTab::About, txt("Hakkında", "About"));
             });
             ui.separator();
             if new_tab != tab {
@@ -2135,6 +2172,7 @@ impl PlayerApp {
                         .show(ui, |ui| match other {
                             DialogTab::SubStyle => self.options_tab_subtitles(ui),
                             DialogTab::Keys => self.options_tab_keymap(ui),
+                            DialogTab::About => self.options_tab_about(ui),
                             _ => self.options_tab_general(ui),
                         });
                 }
@@ -3026,6 +3064,35 @@ impl PlayerApp {
         });
     }
 
+    fn options_tab_about(&mut self, ui: &mut egui::Ui) {
+        if self.about_icon.is_none() {
+            if let Some((rgba, w, h)) = load_app_icon_rgba(96) {
+                let img = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+                self.about_icon = Some(ui.ctx().load_texture("about_icon", img, Default::default()));
+            }
+        }
+        ui.add_space(12.0);
+        ui.vertical_centered(|ui| {
+            if let Some(tex) = &self.about_icon {
+                ui.image((tex.id(), egui::vec2(96.0, 96.0)));
+                ui.add_space(8.0);
+            }
+            ui.heading("Rusty Crab Media Player");
+            ui.label(txtf!("Sürüm {}", "Version {}", env!("CARGO_PKG_VERSION")));
+            ui.add_space(6.0);
+            ui.weak(txt(
+                "Rust ile yazılmış, mpv tabanlı video ve müzik oynatıcı",
+                "A video and music player written in Rust, powered by mpv",
+            ));
+            ui.add_space(14.0);
+            ui.hyperlink_to("GitHub", ABOUT_REPO_URL);
+            ui.hyperlink_to(
+                txt("Sürümler ve indirmeler", "Releases and downloads"),
+                format!("{ABOUT_REPO_URL}/releases"),
+            );
+        });
+    }
+
     fn options_tab_keymap(&mut self, ui: &mut egui::Ui) {
         ui.weak(txt(
             "Bu kısayollar oynatma (mpv) penceresinde çalışır. Değiştirmek için \"Değiştir\"e basıp istediğiniz tuşa basın; iptal için Esc.",
@@ -3386,6 +3453,11 @@ fn main() -> eframe::Result<()> {
     }
     take_installer_language();
     LANG_EN.store(Settings::load().language == "en", AtomicOrdering::Relaxed);
+    // Kurulum: dosya ilişkilerini ve "Varsayılan uygulamalar" kaydını yap ve çık
+    if std::env::args().nth(1).as_deref() == Some("--register") {
+        register_open_with();
+        return Ok(());
+    }
 
     let args: Vec<PathBuf> = std::env::args()
         .skip(1)
