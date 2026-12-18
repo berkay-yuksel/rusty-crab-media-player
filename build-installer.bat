@@ -1,6 +1,6 @@
 @echo off
 rem Rusty Crab Media Player - builds the app and the Windows installer
-rem Output: installer\RustyCrab-Setup-<version>.exe
+rem Output: installer\RustyCrab-<version>-Windows-x64-Setup.exe
 cd /d "%~dp0"
 
 echo [1/2] Building the app (cargo build --release)...
@@ -44,6 +44,6 @@ if errorlevel 1 (
 )
 
 echo.
-echo Done: installer\RustyCrab-Setup-%APPVER%.exe
+echo Done: installer\RustyCrab-%APPVER%-Windows-x64-Setup.exe
 explorer installer
 pause

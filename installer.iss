@@ -1,7 +1,7 @@
 ﻿; Rusty Crab Media Player - Windows installer script (Inno Setup 6 / 7)
 ; Build: run build-installer.bat (builds the app, then compiles this script),
 ; or open this file in Inno Setup and choose Build > Compile after "cargo build --release".
-; Output: installer\RustyCrab-Setup-<version>.exe
+; Output: installer\RustyCrab-<version>-Windows-x64-Setup.exe
 
 #define AppName "Rusty Crab Media Player"
 ; The version is read from Cargo.toml by build-installer.bat and passed as /DAppVer
@@ -26,7 +26,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=installer
-OutputBaseFilename=RustyCrab-Setup-{#AppVer}
+OutputBaseFilename=RustyCrab-{#AppVer}-Windows-x64-Setup
 SetupIconFile=assets\icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
