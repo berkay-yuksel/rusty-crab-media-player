@@ -112,6 +112,14 @@ local function fmt_time(sec)
   return string.format("%d:%02d", m, s)
 end
 
+-- Salise (saniyenin yüzde biri) ile: 1:23.45 / 1:02:03.45
+local function fmt_time_cs(sec)
+  if not sec or sec < 0 then sec = 0 end
+  local cs = math.floor(sec * 100 + 0.5)
+  local whole = math.floor(cs / 100)
+  return string.format("%s.%02d", fmt_time(whole), cs % 100)
+end
+
 local function fmt_speed(sp)
   return string.format("%g", sp)
 end
@@ -791,8 +799,25 @@ local function build_normal(w, h)
   local tw = 92 * s
   local pos = mp.get_property_number("time-pos") or 0
   local dur = mp.get_property_number("duration")
+  -- Sürüklerken çubuk ve süre farenin olduğu yeri gösterir, videonun o an
+  -- bulunduğu kareyi değil: yoksa arama sürerken topuz ileri geri titrer.
+  local dragging = st.dragging and st.drag_frac and dur and dur > 0
+  local shown_pos = dragging and (st.drag_frac * dur) or pos
+  -- Bırakınca son arama bitene kadar (en fazla 1 sn) hedefte kalsın; yoksa
+  -- topuz bir anlık eski yerine dönüp geri gelir.
+  if not dragging and st.seek_target then
+    if now() - st.seek_target_t < 1 and math.abs(pos - st.seek_target) > 0.25 then
+      shown_pos = st.seek_target
+    else
+      st.seek_target = nil
+    end
+  end
 
-  ev[#ev + 1] = text(tl + tw / 2, scy, 5, 20 * s, WHITE, fmt_time(pos))
+  local left_label = fmt_time(shown_pos)
+  if dragging and shown_pos < 3600 then
+    left_label = fmt_time_cs(shown_pos)       -- sürüklerken salise de görünsün
+  end
+  ev[#ev + 1] = text(tl + tw / 2, scy, 5, 20 * s, WHITE, left_label)
   local sx1 = tl + tw + 6 * s
 
   local right_label
@@ -800,7 +825,7 @@ local function build_normal(w, h)
     if st.show_total then
       right_label = fmt_time(dur)
     else
-      right_label = "-" .. fmt_time(math.max(0, (dur - pos) / math.max(speed, 0.01)))
+      right_label = "-" .. fmt_time(math.max(0, (dur - shown_pos) / math.max(speed, 0.01)))
     end
   else
     right_label = "--:--"
@@ -822,7 +847,7 @@ local function build_normal(w, h)
     local len = sx2 - sx1
     local frac = 0
     if dur and dur > 0 then
-      frac = math.max(0, math.min(1, pos / dur))
+      frac = math.max(0, math.min(1, shown_pos / dur))
     end
     ev[#ev + 1] = rect(sx1, scy - th / 2, len, th, GREY, 0x50)
     ev[#ev + 1] = rect(sx1, scy - th / 2, len * frac, th, bar.hover and ACCENT or WHITE)
@@ -830,12 +855,14 @@ local function build_normal(w, h)
     ev[#ev + 1] = circle(sx1 + len * frac, scy, kr, WHITE)
     st.seek_x1, st.seek_x2 = sx1, sx2
 
-    -- fare ustundeyken sure balonu
-    if bar.hover and dur and dur > 0 then
-      local f = math.max(0, math.min(1, (mx - sx1) / len))
-      local tx = math.max(38 * s, math.min(w - 38 * s, mx))
-      ev[#ev + 1] = rect(tx - 38 * s, y0 - 34 * s, 76 * s, 28 * s, BLACK, 0x30)
-      ev[#ev + 1] = text(tx, y0 - 20 * s, 5, 18 * s, WHITE, fmt_time(f * dur))
+    -- fare üstündeyken ya da sürüklerken süre balonu (salise ile)
+    if (bar.hover or dragging) and dur and dur > 0 then
+      local f = dragging and st.drag_frac or math.max(0, math.min(1, (mx - sx1) / len))
+      local label = fmt_time_cs(f * dur)
+      local bw = (#label * 10 + 16) * s
+      local tx = math.max(bw / 2, math.min(w - bw / 2, sx1 + len * f))
+      ev[#ev + 1] = rect(tx - bw / 2, y0 - 34 * s, bw, 28 * s, BLACK, 0x30)
+      ev[#ev + 1] = text(tx, y0 - 20 * s, 5, 18 * s, WHITE, label)
     end
   end
 
@@ -1063,8 +1090,17 @@ local function seek_to_mouse(final)
   if not dur or dur <= 0 then return end
   local f = (st.mx - st.seek_x1) / (st.seek_x2 - st.seek_x1)
   f = math.max(0, math.min(1, f))
-  mp.commandv("seek", string.format("%.3f", f * dur),
-    final and "absolute+exact" or "absolute+keyframes")
+  st.drag_frac = f
+  -- Sürüklerken de tam kareye ara. "keyframes" hızlıdır ama anahtar kareler
+  -- seyrek olan videolarda (telefon / Reels gibi dikey videolar çoğu zaman
+  -- öyle) birkaç saniyelik basamaklarla zıplar; mpv art arda gelen aramaları
+  -- zaten birleştirdiği için tam arama akıcı kalır.
+  mp.commandv("seek", string.format("%.3f", f * dur), "absolute+exact")
+  if final then
+    st.drag_frac = nil
+    st.seek_target = f * dur
+    st.seek_target_t = now()
+  end
 end
 
 local function set_volume_from_mouse()
