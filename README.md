@@ -13,6 +13,7 @@ in Rust and powered by mpv.
 
 ### Playback
 - Video: MP4, MKV, AVI, MOV, WebM, WMV, FLV, M4V, TS, M2TS, MPEG
+- Video: HEVC / H.265 support, including 10-bit, with hardware decoding
 - Audio: MP3, FLAC, WAV, OGG, Opus, M4A, AAC, WMA, APE
 - Resume playback: remembers the position of files longer than 5 minutes
 - Playback speed: 0.5x – 2x presets plus fine-tuning in 0.05 steps (0.25x – 4x)
