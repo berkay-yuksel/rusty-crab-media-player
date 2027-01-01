@@ -58,6 +58,10 @@ Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:Sho
 [Files]
 Source: "target\release\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "target\release\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion
+; Vulkan loader: libmpv-2.dll needs it. It normally comes with the graphics
+; driver, but is missing on PCs without one (VMs, old GPUs). Bundled so the app
+; always starts; mpv falls back to Direct3D 11 if Vulkan is not supported.
+Source: "target\release\vulkan-1.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
@@ -67,6 +71,8 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 ; Register file types and the "Default apps" entry (always; hidden)
 Filename: "{app}\{#AppExe}"; Parameters: "--register"; StatusMsg: "{cm:Registering}"; Flags: runhidden waituntilterminated
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; In-app updates run this setup silently; start the app again when done
+Filename: "{app}\{#AppExe}"; Flags: nowait; Check: WizardSilent
 
 [UninstallRun]
 ; Removes the "Open with" entries and file icon associations

@@ -1226,6 +1226,168 @@ struct SubSearch {
     selected: Option<usize>,
 }
 
+// ------------------------------------------------------------------
+// Güncelleme kontrolü (GitHub Releases)
+// ------------------------------------------------------------------
+
+const UPDATE_API_URL: &str =
+    "https://api.github.com/repos/berkay-yuksel/rusty-crab-media-player/releases/latest";
+/// Release'e eklenen Windows kurulum dosyasının ad sonu
+const UPDATE_ASSET_SUFFIX: &str = "-Windows-x64-Setup.exe";
+
+/// Güncelleme iş parçacığının liste penceresinin durum satırına yazdığı metin
+/// (tick() alır ve gösterir).
+static UPDATE_STATUS: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+fn set_update_status(ctx: &egui::Context, text: String) {
+    if let Ok(mut g) = UPDATE_STATUS.lock() {
+        *g = Some(text);
+    }
+    ctx.request_repaint();
+}
+
+/// "v1.2.3" / "1.2.3" → (1, 2, 3)
+fn parse_version(v: &str) -> Option<(u32, u32, u32)> {
+    let mut it = v.trim().trim_start_matches(['v', 'V']).split('.');
+    let a = it.next()?.trim().parse().ok()?;
+    let b = it.next().unwrap_or("0").trim().parse().ok()?;
+    let c = it.next().unwrap_or("0").trim().parse().ok()?;
+    Some((a, b, c))
+}
+
+/// Windows'un kendi soru kutusu (liste penceresi gizliyken de görünür).
+fn ask_yes_no(title: &str, text: &str) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        MessageBoxW, IDYES, MB_ICONINFORMATION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO,
+    };
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (t, c) = (wide(text), wide(title));
+    unsafe {
+        MessageBoxW(
+            windows::Win32::Foundation::HWND::default(),
+            windows::core::PCWSTR::from_raw(t.as_ptr()),
+            windows::core::PCWSTR::from_raw(c.as_ptr()),
+            MB_YESNO | MB_ICONINFORMATION | MB_SETFOREGROUND | MB_TOPMOST,
+        ) == IDYES
+    }
+}
+
+/// Açılıştan birkaç saniye sonra GitHub'daki son sürüme bakar. Daha yenisi
+/// varsa sorar; "Evet" denirse kurulum dosyasını indirip sessizce çalıştırır
+/// ve programı kapatır (kurulum bitince program yeniden açılır).
+/// İnternet yoksa ya da bir şey ters giderse sessizce vazgeçer.
+fn spawn_update_check(ctx: egui::Context) {
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(4));
+        let current = env!("CARGO_PKG_VERSION");
+        let Some(cur) = parse_version(current) else {
+            return;
+        };
+        let agent = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(10))
+            .timeout_read(Duration::from_secs(30))
+            .build();
+        let Ok(resp) = agent
+            .get(UPDATE_API_URL)
+            .set("User-Agent", &os_user_agent())
+            .set("Accept", "application/vnd.github+json")
+            .call()
+        else {
+            return;
+        };
+        let Ok(v) = resp.into_json::<serde_json::Value>() else {
+            return;
+        };
+        let tag = v["tag_name"].as_str().unwrap_or("");
+        let Some(latest) = parse_version(tag) else {
+            return;
+        };
+        if latest <= cur {
+            return;
+        }
+        let Some(asset) = v["assets"].as_array().and_then(|a| {
+            a.iter().find(|x| {
+                x["name"].as_str().is_some_and(|n| n.ends_with(UPDATE_ASSET_SUFFIX))
+            })
+        }) else {
+            return;
+        };
+        let Some(url) = asset["browser_download_url"].as_str().map(str::to_string) else {
+            return;
+        };
+        let total = asset["size"].as_u64().unwrap_or(0);
+        let new_ver = tag.trim_start_matches(['v', 'V']).to_string();
+
+        let question = txtf!(
+            "Rusty Crab Media Player {} yayınlandı (sende {} var).\n\nŞimdi güncellensin mi?",
+            "Rusty Crab Media Player {} is available (you have {}).\n\nUpdate now?",
+            new_ver,
+            current
+        );
+        if !ask_yes_no(txt("Yeni sürüm var", "Update available"), &question) {
+            return;
+        }
+
+        // İndir (ilerleme liste penceresinin durum satırında görünür)
+        request_show_window();
+        set_update_status(&ctx, txt("Güncelleme indiriliyor…", "Downloading update…").to_string());
+        let dest = std::env::temp_dir().join(format!("RustyCrab-{new_ver}-Setup.exe"));
+        let result = (|| -> Result<(), String> {
+            use std::io::{Read, Write};
+            let resp = agent
+                .get(&url)
+                .set("User-Agent", &os_user_agent())
+                .call()
+                .map_err(|e| e.to_string())?;
+            let mut reader = resp.into_reader();
+            let mut file = fs::File::create(&dest).map_err(|e| e.to_string())?;
+            let mut buf = vec![0u8; 256 * 1024];
+            let (mut done, mut last_pct) = (0u64, u64::MAX);
+            loop {
+                let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+                if n == 0 {
+                    break;
+                }
+                file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+                done += n as u64;
+                if total > 0 {
+                    let pct = done * 100 / total;
+                    if pct != last_pct {
+                        last_pct = pct;
+                        set_update_status(
+                            &ctx,
+                            txtf!("Güncelleme indiriliyor… %{}", "Downloading update… {}%", pct),
+                        );
+                    }
+                }
+            }
+            if total > 0 && done != total {
+                return Err(txt("indirme yarıda kaldı", "download incomplete").to_string());
+            }
+            Ok(())
+        })();
+        if let Err(e) = result {
+            let _ = fs::remove_file(&dest);
+            set_update_status(&ctx, txtf!("Güncelleme indirilemedi: {}", "Update download failed: {}", e));
+            return;
+        }
+
+        // Kurulumu sessizce başlat ve çık; kurulum bitince program yeniden açılır
+        set_update_status(&ctx, txt("Güncelleme kuruluyor…", "Installing update…").to_string());
+        let lang = if is_en() { "/LANG=en" } else { "/LANG=tr" };
+        match std::process::Command::new(&dest)
+            .args(["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", lang])
+            .spawn()
+        {
+            Ok(_) => QUIT_REQUESTED.store(true, AtomicOrdering::SeqCst),
+            Err(e) => set_update_status(
+                &ctx,
+                txtf!("Güncelleme başlatılamadı: {}", "Could not start the update: {}", e),
+            ),
+        }
+    });
+}
+
 fn os_user_agent() -> String {
     format!("RustyCrabMediaPlayer v{}", env!("CARGO_PKG_VERSION"))
 }
@@ -2651,6 +2813,9 @@ impl PlayerApp {
 
     fn tick(&mut self) {
         self.poll_subtitle_jobs();
+        if let Some(msg) = UPDATE_STATUS.lock().ok().and_then(|mut g| g.take()) {
+            self.status = msg;
+        }
         let s = match &self.mpv {
             Some(m) => Snap::read(m),
             None => return,
@@ -3521,6 +3686,7 @@ fn main() -> eframe::Result<()> {
 
             let app = Arc::new(Mutex::new(PlayerApp::new(args)));
             spawn_watcher(app.clone(), cc.egui_ctx.clone(), single_file);
+            spawn_update_check(cc.egui_ctx.clone());
             Ok(Box::new(AppShell {
                 app,
                 hide_at_start: single_file,

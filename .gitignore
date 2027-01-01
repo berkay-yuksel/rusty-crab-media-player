@@ -1,3 +1,4 @@
 /target
 /installer
 libs/*.dll
+!libs/vulkan-1.dll
